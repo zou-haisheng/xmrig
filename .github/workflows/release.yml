@@ -141,6 +141,18 @@ jobs:
         with:
           arch: ${{ matrix.arch }}
                     
+      - name: Verify xmrig-deps layout
+        shell: pwsh
+        run: |
+          $deps = "${{ github.workspace }}/xmrig-deps/msvc2022/${{ matrix.deps_arch }}"
+          Write-Host "Checking: $deps"
+          if (Test-Path $deps) {
+            Get-ChildItem $deps
+          } else {
+            Write-Host "PATH NOT FOUND"
+            Get-ChildItem "${{ github.workspace }}/xmrig-deps" -Recurse -Depth 2
+          }
+
       - name: Configure
         working-directory: src
         shell: pwsh
