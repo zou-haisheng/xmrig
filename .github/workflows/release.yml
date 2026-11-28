@@ -113,14 +113,11 @@ jobs:
     needs: setup
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            runner: windows-2022
-            vcpkg_triplet: x64-windows-static
-          - arch: arm64
-            runner: windows-2022
-            vcpkg_triplet: arm64-windows-static
+    matrix:
+      include:
+        - arch: x64
+          runner: windows-2022
+          deps_arch: x64
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout own repo
@@ -133,25 +130,17 @@ jobs:
           ref: v${{ needs.setup.outputs.version }}
           path: src
 
+      - name: Checkout xmrig-deps
+        uses: actions/checkout@v4
+        with:
+          repository: xmrig/xmrig-deps
+          path: xmrig-deps
+
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
-
-      - name: Set vcpkg triplet
-        shell: pwsh
-        run: echo "VCPKG_DEFAULT_TRIPLET=${{ matrix.vcpkg_triplet }}" >> $env:GITHUB_ENV
-
-      - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgJsonGlob: 'src/vcpkg.json'
-          vcpkgDirectory: ${{ runner.workspace }}/vcpkg
-          vcpkgGitCommitId: 2024.05.15
-          runVcpkgInstall: true
-        env:
-          VCPKG_DEFAULT_TRIPLET: ${{ matrix.vcpkg_triplet }}
-          
+                    
       - name: Configure
         working-directory: src
         shell: pwsh
@@ -161,8 +150,7 @@ jobs:
           cmake .. `
             -G "Visual Studio 17 2022" -A ${{ matrix.arch }} `
             -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} `
+            -DXMRIG_DEPS="${{ github.workspace }}/xmrig-deps/msvc2022/${{ matrix.deps_arch }}" `
             -DWITH_TLS=ON -DWITH_HWLOC=ON
 
       - name: Build
