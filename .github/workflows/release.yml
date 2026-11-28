@@ -150,19 +150,12 @@ jobs:
         shell: pwsh
         run: |
           mkdir build
-          cd build
-          # 如果是 arm64 且在 x64 机器上编译，官方要求加额外的 CMake 变量
-          $arm64_vars = ""
-          if ("${{ matrix.arch }}" -eq "arm64") {
-            $arm64_vars = '-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_VERSION=10.0 -DCMAKE_SYSTEM_PROCESSOR=ARM64'
-          }
 
           cmake .. `
             -G "Visual Studio 18 2026" -A ${{ matrix.cmake_arch }} `
             -DCMAKE_BUILD_TYPE=Release `
             -DXMRIG_DEPS="${{ github.workspace }}/xmrig-deps/msvc2026/${{ matrix.arch }}" `
             -DWITH_TLS=ON -DWITH_HWLOC=ON `
-            $arm64_vars
 
       - name: Build
         working-directory: src/build
