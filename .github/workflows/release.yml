@@ -122,7 +122,6 @@ jobs:
           - arch: arm64
             cmake_arch: ARM64
             runner: windows-2025-vs2026
-            cmake_system_vars: '-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_VERSION=10.0 -DCMAKE_SYSTEM_PROCESSOR=ARM64'
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout own repo
@@ -153,12 +152,26 @@ jobs:
           mkdir build
           cd build
 
-          cmake .. `
-            -G "Visual Studio 18 2026" -A ${{ matrix.cmake_arch }} `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DXMRIG_DEPS="${{ github.workspace }}/xmrig-deps/msvc2026/${{ matrix.arch }}" `
-            -DWITH_TLS=ON -DWITH_HWLOC=ON `
-            ${{ matrix.cmake_system_vars }}
+          # 明确声明 CMake 参数数组
+          $cmakeArgs = @(
+            "..",
+            "-G", "Visual Studio 18 2026",
+            "-A", "${{ matrix.cmake_arch }}",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DXMRIG_DEPS=${{ github.workspace }}/xmrig-deps/msvc2026/${{ matrix.arch }}",
+            "-DWITH_TLS=ON",
+            "-DWITH_HWLOC=ON"
+          )
+
+          # 如果是 ARM64，严格照抄官方文档加上这三个 -D 参数
+          if ("${{ matrix.arch }}" -eq "arm64") {
+            $cmakeArgs += "-DCMAKE_SYSTEM_NAME=Windows"
+            $cmakeArgs += "-DCMAKE_SYSTEM_VERSION=10.0"
+            $cmakeArgs += "-DCMAKE_SYSTEM_PROCESSOR=ARM64"
+          }
+
+          # 调用 cmake，把数组展开
+          cmake @cmakeArgs
 
       - name: Build
         working-directory: src/build
