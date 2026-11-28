@@ -150,6 +150,7 @@ jobs:
         shell: pwsh
         run: |
           mkdir build
+          cd build
 
           cmake .. `
             -G "Visual Studio 18 2026" -A ${{ matrix.cmake_arch }} `
