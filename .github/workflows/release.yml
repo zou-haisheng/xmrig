@@ -1,0 +1,196 @@
+name: Build XMRig Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+    setup:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.get_version.outputs.version }}
+    steps:
+      - name: Checkout repo (full history for tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get latest tag
+        id: latest_tag
+        uses: actions-ecosystem/action-get-latest-tag@v1
+        with:
+          semver_only: true
+
+      - id: get_version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+          else
+            TAG="${{ steps.latest_tag.outputs.tag }}"
+            echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+          fi
+
+  # ---------- Ubuntu deb: amd64 / arm64 ----------
+  build-deb:
+    name: deb ${{ matrix.arch }}
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-20.04
+            deb_arch: amd64
+          - arch: arm64
+            runner: ubuntu-20.04-arm
+            deb_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout XMRig source
+        uses: actions/checkout@v4
+        with:
+          repository: xmrig/xmrig
+          ref: v${{ needs.setup.outputs.version }}
+          path: src
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libuv1-dev libssl-dev libhwloc-dev
+
+      - name: Build
+        working-directory: src
+        run: |
+          mkdir build && cd build
+          cmake .. -DCMAKE_BUILD_TYPE=Release -DWITH_TLS=ON -DWITH_HWLOC=ON
+          make -j$(nproc)
+
+      - name: Package deb
+        run: |
+          VERSION="${{ needs.setup.outputs.version }}"
+          PKG="xmrig_${VERSION}-1_${{ matrix.deb_arch }}"
+          ROOT="pkgroot"
+          mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/share/doc/xmrig"
+          cp src/build/xmrig "$ROOT/usr/bin/xmrig"
+          chmod 755 "$ROOT/usr/bin/xmrig"
+
+          cat > "$ROOT/DEBIAN/control" <<EOF
+          Package: xmrig
+          Version: ${VERSION}-1
+          Section: misc
+          Priority: optional
+          Architecture: ${{ matrix.deb_arch }}
+          Maintainer: Your Name <you@example.com>
+          Depends: libuv1, libssl1.1 | libssl3, libhwloc15
+          Homepage: https://github.com/xmrig/xmrig
+          Description: High performance Monero (XMR) CPU miner
+           XMRig is a high performance, open source, cross platform RandomX miner.
+          EOF
+
+          cat > "$ROOT/usr/share/doc/xmrig/copyright" <<EOF
+          Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+          Upstream-Name: xmrig
+          Source: https://github.com/xmrig/xmrig
+          License: GPL-3.0+
+          EOF
+
+          dpkg-deb --build --root-owner-group "$ROOT" "${PKG}.deb"
+          dpkg-deb -I "${PKG}.deb"
+
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmrig-deb-${{ matrix.deb_arch }}
+          path: xmrig_*.deb
+
+  # ---------- Windows: amd64 / arm64 ----------
+  build-windows:
+    name: windows ${{ matrix.arch }}
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+            vcpkg_triplet: x64-windows-static
+          - arch: arm64
+            runner: windows-2022
+            vcpkg_triplet: arm64-windows-static
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout XMRig source
+        uses: actions/checkout@v4
+        with:
+          repository: xmrig/xmrig
+          ref: v${{ needs.setup.outputs.version }}
+          path: src
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgJsonGlob: src/vcpkg.json
+          vcpkgDirectory: ${{ runner.workspace }}/vcpkg
+          vcpkgGitCommitId: 2024.05.15
+          runVcpkgInstall: true
+          vcpkgTriplet: ${{ matrix.vcpkg_triplet }}
+
+      - name: Configure
+        working-directory: src
+        shell: pwsh
+        run: |
+          mkdir build
+          cd build
+          cmake .. `
+            -G "Visual Studio 17 2022" -A ${{ matrix.arch }} `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.vcpkg_triplet }} `
+            -DWITH_TLS=ON -DWITH_HWLOC=ON
+
+      - name: Build
+        working-directory: src/build
+        run: cmake --build . --config Release --parallel
+
+      - name: Package zip
+        working-directory: src/build/Release
+        shell: pwsh
+        run: |
+          Compress-Archive -Path xmrig.exe -DestinationPath "xmrig-${{ needs.setup.outputs.version }}-windows-${{ matrix.arch }}.zip"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmrig-windows-${{ matrix.arch }}
+          path: src/build/Release/xmrig-*.zip
+
+  # ---------- 汇总到 Release ----------
+  release:
+    name: Publish release
+    needs: [setup, build-deb, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: find artifacts -type f -maxdepth 2
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
