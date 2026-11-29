@@ -178,6 +178,7 @@ jobs:
 
           if ("${{ matrix.arch }}" -eq "arm64") {
             $cmakeArgs += "-DARM_V8=ON"
+            $cmakeArgs += "-DCMAKE_CXX_FLAGS=/Zc:preprocessor"
           }
 
           cmake @cmakeArgs
