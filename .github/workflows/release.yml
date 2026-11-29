@@ -147,6 +147,23 @@ jobs:
         shell: pwsh
         run: |
           mkdir build
+          if ("${{ matrix.arch }}" -eq "arm64") {
+            $argon2Cmake = "src/3rdparty/argon2/CMakeLists.txt"
+
+            $content = Get-Content $argon2Cmake -Raw
+
+            $old = "if (CMAKE_C_COMPILER_ID MATCHES MSVC)"
+            $new = "if (CMAKE_C_COMPILER_ID MATCHES MSVC AND NOT XMRIG_ARM AND NOT XMRIG_RISCV AND CMAKE_SIZEOF_VOID_P EQUAL 8)"
+
+            if (-not $content.Contains($old)) {
+                throw "Argon2 CMake patch target not found"
+            }
+
+            $content = $content.Replace($old, $new)
+            Set-Content -Path $argon2Cmake -Value $content -Encoding utf8 -NoNewline
+
+            Write-Host "Applied ARM64 Argon2 compatibility patch"
+          }
           cd build
 
           $cmakeArgs = @(
@@ -160,7 +177,7 @@ jobs:
           )
 
           if ("${{ matrix.arch }}" -eq "arm64") {
-            $cmakeArgs += "-DXMRIG_ARCH=arm64"
+            $cmakeArgs += "-DARM_V8=ON"
           }
 
           cmake @cmakeArgs
