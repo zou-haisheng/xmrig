@@ -159,11 +159,15 @@ jobs:
             "-DWITH_HWLOC=ON"
           )
 
-          # 严格只加官方文档里的这三个参数
           if ("${{ matrix.arch }}" -eq "arm64") {
             $cmakeArgs += "-DCMAKE_SYSTEM_NAME=Windows"
             $cmakeArgs += "-DCMAKE_SYSTEM_VERSION=10.0"
             $cmakeArgs += "-DCMAKE_SYSTEM_PROCESSOR=ARM64"
+            $cmakeArgs += "-DWITH_SSE2=OFF"
+            $cmakeArgs += "-DWITH_AVX2=OFF"
+            $cmakeArgs += "-DWITH_AVX512=OFF"
+            $cmakeArgs += "-DWITH_XOP=OFF"
+            $cmakeArgs += "-DWITH_ASM=OFF"
           }
 
           cmake @cmakeArgs
